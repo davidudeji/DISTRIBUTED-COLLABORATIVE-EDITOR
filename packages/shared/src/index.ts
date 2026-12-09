@@ -32,3 +32,10 @@ export interface HealthResponse {
   service: "api" | "gateway";
   timestamp: string;
 }
+
+export function createHealthResponse(
+  service: HealthResponse["service"],
+  timestamp = new Date().toISOString(),
+): HealthResponse {
+  return { status: "ok", service, timestamp };
+}
