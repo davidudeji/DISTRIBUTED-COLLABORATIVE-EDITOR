@@ -9,8 +9,8 @@
   ],
   "scripts": {
     "dev": "concurrently -n WEB,API,GATEWAY -c cyan,green,magenta \"npm run dev -w @mini-google-docs/web\" \"npm run dev -w @mini-google-docs/api\" \"npm run dev -w @mini-google-docs/gateway\"",
-    "build": "npm run build -w @mini-google-docs/shared && npm run build -w @mini-google-docs/database && npm run build -w @mini-google-docs/api && npm run build -w @mini-google-docs/gateway && npm run build -w @mini-google-docs/web",
-    "typecheck": "npm run typecheck -w @mini-google-docs/shared && npm run typecheck -w @mini-google-docs/database && npm run typecheck -w @mini-google-docs/api && npm run typecheck -w @mini-google-docs/gateway && npm run typecheck -w @mini-google-docs/web",
+    "build": "npm run build -w @mini-google-docs/shared && npm run build -w @mini-google-docs/database && npm run build -w @mini-google-docs/crdt-lab && npm run build -w @mini-google-docs/api && npm run build -w @mini-google-docs/gateway && npm run build -w @mini-google-docs/web",
+    "typecheck": "npm run typecheck -w @mini-google-docs/shared && npm run typecheck -w @mini-google-docs/database && npm run typecheck -w @mini-google-docs/crdt-lab && npm run typecheck -w @mini-google-docs/api && npm run typecheck -w @mini-google-docs/gateway && npm run typecheck -w @mini-google-docs/web",
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "eslint .",
