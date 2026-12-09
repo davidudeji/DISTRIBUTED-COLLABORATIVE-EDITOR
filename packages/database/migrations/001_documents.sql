@@ -1,0 +1,8 @@
+CREATE TABLE IF NOT EXISTS documents (
+  id UUID PRIMARY KEY,
+  title TEXT NOT NULL,
+  content JSONB,
+  owner_id UUID NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

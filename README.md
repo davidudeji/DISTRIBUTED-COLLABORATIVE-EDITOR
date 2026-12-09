@@ -5,7 +5,9 @@ a distributed, real-time, offline-first collaborative document platform.
 
 ## Current phase
 
-**Phase 0: Project Foundation** is implemented. The repository currently provides:
+**Phase 1: Single-User Document Editor** is implemented.
+
+The repository currently provides:
 
 - Strict TypeScript monorepo configuration
 - React + Vite web application
@@ -16,6 +18,10 @@ a distributed, real-time, offline-first collaborative document platform.
 - ESLint and Prettier configuration
 - Environment template
 - Architecture and phase documentation
+- Rich-text document dashboard and editor
+- Create, rename, reopen, autosave, and delete document flows
+- PostgreSQL document repository with automatic migration
+- Explicit in-memory fallback for development when PostgreSQL is unavailable
 
 Feature implementation begins in Phase 1 only after Phase 0 acceptance is confirmed.
 

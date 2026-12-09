@@ -31,6 +31,7 @@ export interface HealthResponse {
   status: "ok";
   service: "api" | "gateway";
   timestamp: string;
+  storage?: "postgresql" | "memory";
 }
 
 export function createHealthResponse(
