@@ -396,6 +396,30 @@ button {
   background: #d96c73;
 }
 
+.connection-status {
+  margin-left: 10px;
+  border: 1px solid #e3e7eb;
+  border-radius: 999px;
+  padding: 5px 8px;
+  color: #8791a0;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.connection-status.connected {
+  border-color: #d8eade;
+  background: #eef8f2;
+  color: #4d9870;
+}
+
+.connection-status.offline {
+  border-color: #f0dfe1;
+  background: #fff7f7;
+  color: #b2676d;
+}
+
 .error-banner {
   grid-row: 2;
   display: flex;

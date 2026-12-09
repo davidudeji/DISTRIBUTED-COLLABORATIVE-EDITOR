@@ -1,8 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { JSONContent } from "@tiptap/react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
+import Collaboration from "@tiptap/extension-collaboration";
+import { prosemirrorJSONToYXmlFragment } from "y-prosemirror";
+import * as encoding from "lib0/encoding";
+import * as decoding from "lib0/decoding";
+import * as syncProtocol from "y-protocols/sync";
+import * as Y from "yjs";
 import type { DocumentRecord, DocumentSummary } from "@mini-google-docs/shared";
 
 const API_URL = "http://127.0.0.1:3001";
@@ -166,21 +171,36 @@ export default function App() {
   >("loading");
   const [pageError, setPageError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sharedDoc, setSharedDoc] = useState<Y.Doc | null>(null);
+  const [connectionStatus, setConnectionStatus] = useState<
+    "connecting" | "connected" | "offline"
+  >("offline");
   const activeIdRef = useRef<string | null>(null);
 
-  const editor = useEditor({
-    immediatelyRender: false,
-    extensions: [
-      StarterKit,
-      Placeholder.configure({
-        placeholder: "Start writing...",
-      }),
-    ],
-    content: {
-      type: "doc",
-      content: [{ type: "paragraph" }],
+  const editor = useEditor(
+    {
+      immediatelyRender: false,
+      extensions: [
+        StarterKit,
+        Placeholder.configure({
+          placeholder: "Start writing...",
+        }),
+        ...(sharedDoc
+          ? [
+              Collaboration.configure({
+                document: sharedDoc,
+                field: "default",
+              }),
+            ]
+          : []),
+      ],
+      content: {
+        type: "doc",
+        content: [{ type: "paragraph" }],
+      },
     },
-  });
+    [sharedDoc],
+  );
 
   async function loadDocuments(preferredId?: string) {
     setPageError("");
@@ -218,12 +238,19 @@ export default function App() {
       activeIdRef.current = document.id;
       setActiveId(document.id);
       setTitle(document.title);
-      editor?.commands.setContent(
-        document.content ?? {
-          type: "doc",
-          content: [{ type: "paragraph" }],
-        },
-      );
+      const ydoc = new Y.Doc();
+      if (editor?.schema) {
+        const fragment = ydoc.getXmlFragment("default");
+        prosemirrorJSONToYXmlFragment(
+          editor.schema,
+          document.content ?? {
+            type: "doc",
+            content: [{ type: "paragraph" }],
+          },
+          fragment,
+        );
+      }
+      setSharedDoc(ydoc);
       setSaveStatus("saved");
     } catch (error) {
       setPageError(
@@ -248,12 +275,19 @@ export default function App() {
           activeIdRef.current = document.id;
           setActiveId(document.id);
           setTitle(document.title);
-          editor?.commands.setContent(
-            document.content ?? {
-              type: "doc",
-              content: [{ type: "paragraph" }],
-            },
-          );
+          const ydoc = new Y.Doc();
+          if (editor?.schema) {
+            const fragment = ydoc.getXmlFragment("default");
+            prosemirrorJSONToYXmlFragment(
+              editor.schema,
+              document.content ?? {
+                type: "doc",
+                content: [{ type: "paragraph" }],
+              },
+              fragment,
+            );
+          }
+          setSharedDoc(ydoc);
           setSaveStatus("saved");
         } else {
           setSaveStatus("saved");
@@ -271,47 +305,91 @@ export default function App() {
   }, [editor]);
 
   useEffect(() => {
-    if (!editor || !activeId) return;
+    if (!activeId || !sharedDoc) return;
 
-    let cancelled = false;
-    const update = () => {
-      if (cancelled) return;
+    let socket: WebSocket | null = null;
+    let reconnectTimer: number | null = null;
+    let intentionallyClosed = false;
+
+    const sendSync = (update: Uint8Array) => {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, 0);
+      syncProtocol.writeUpdate(encoder, update);
+      socket.send(encoding.toUint8Array(encoder));
+    };
+
+    const handleYjsUpdate = (update: Uint8Array) => {
       setSaveStatus("saving");
-      window.setTimeout(async () => {
-        if (cancelled) return;
-        try {
-          await apiRequest<DocumentRecord>(`/api/documents/${activeId}`, {
-            method: "PATCH",
-            body: JSON.stringify({
-              title,
-              content: editor.getJSON() as JSONContent,
-            }),
-          });
-          setSaveStatus("saved");
-          setDocuments((current) =>
-            current.map((document) =>
-              document.id === activeId
-                ? { ...document, title, updatedAt: new Date().toISOString() }
-                : document,
-            ),
-          );
-        } catch (error) {
-          setPageError(
-            error instanceof Error
-              ? error.message
-              : "Changes could not be saved.",
-          );
-          setSaveStatus("error");
-        }
-      }, 550);
+      sendSync(update);
+      window.setTimeout(() => setSaveStatus("saved"), 350);
     };
 
-    editor.on("update", update);
-    return () => {
-      cancelled = true;
-      editor.off("update", update);
+    const connect = () => {
+      if (intentionallyClosed) return;
+      setConnectionStatus("connecting");
+      socket = new WebSocket("ws://127.0.0.1:3002/ws");
+      socket.binaryType = "arraybuffer";
+
+      socket.onopen = () => {
+        socket?.send(
+          JSON.stringify({
+            type: "document.join",
+            documentId: activeId,
+          }),
+        );
+      };
+
+      socket.onmessage = (event) => {
+        if (typeof event.data === "string") {
+          const message = JSON.parse(event.data) as {
+            type?: string;
+            code?: string;
+            message?: string;
+          };
+          if (message.type === "document.joined") {
+            setConnectionStatus("connected");
+            setSaveStatus("saved");
+          }
+          if (message.type === "gateway.error") {
+            setPageError(message.message ?? "Gateway synchronization failed.");
+            setConnectionStatus("offline");
+          }
+          return;
+        }
+
+        const payload = new Uint8Array(event.data as ArrayBuffer);
+        const decoder = decoding.createDecoder(payload);
+        decoding.readVarUint(decoder);
+        const encoder = encoding.createEncoder();
+        syncProtocol.readSyncMessage(decoder, encoder, sharedDoc, socket);
+        if (encoding.length(encoder) > 0) {
+          socket?.send(encoding.toUint8Array(encoder));
+        }
+      };
+
+      socket.onclose = () => {
+        setConnectionStatus("offline");
+        if (!intentionallyClosed) {
+          reconnectTimer = window.setTimeout(connect, 1500);
+        }
+      };
+
+      socket.onerror = () => {
+        setConnectionStatus("offline");
+      };
     };
-  }, [editor, activeId, title]);
+
+    sharedDoc.on("update", handleYjsUpdate);
+    connect();
+
+    return () => {
+      intentionallyClosed = true;
+      sharedDoc.off("update", handleYjsUpdate);
+      if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      socket?.close();
+    };
+  }, [activeId, sharedDoc]);
 
   async function createDocument() {
     setSaveStatus("saving");
@@ -517,6 +595,13 @@ export default function App() {
                     : saveStatus === "error"
                       ? "Save failed"
                       : "Loading"}
+              </div>
+              <div className={`connection-status ${connectionStatus}`}>
+                {connectionStatus === "connected"
+                  ? "Live"
+                  : connectionStatus === "connecting"
+                    ? "Connecting"
+                    : "Offline"}
               </div>
             </>
           ) : (

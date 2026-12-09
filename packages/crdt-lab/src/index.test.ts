@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { SequenceReplica, type SequenceOperation } from "./index.js";
+import * as Y from "yjs";
+import * as encoding from "lib0/encoding";
+import * as decoding from "lib0/decoding";
+import * as syncProtocol from "y-protocols/sync";
 
 function synchronize(
   replicas: readonly SequenceReplica[],
@@ -92,5 +96,35 @@ describe("educational Sequence CRDT", () => {
     bob.applyOperations(bob.history());
 
     expect(alice.text()).toBe(bob.text());
+  });
+});
+
+describe("Yjs synchronization protocol", () => {
+  it("converges two Y.XmlFragment replicas", () => {
+    const left = new Y.Doc();
+    const right = new Y.Doc();
+    const leftText = left.getText("content");
+    const rightText = right.getText("content");
+
+    leftText.insert(0, "Hello");
+
+    const initialUpdate = Y.encodeStateAsUpdate(left);
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, syncProtocol.messageYjsUpdate);
+    syncProtocol.writeUpdate(encoder, initialUpdate);
+    const payload = encoding.toUint8Array(encoder);
+    const decoder = decoding.createDecoder(payload);
+    decoding.readVarUint(decoder);
+    syncProtocol.readUpdate(decoder, right, "test");
+
+    rightText.insert(5, "!");
+    leftText.insert(5, "?");
+
+    const leftUpdate = Y.encodeStateAsUpdate(left);
+    const rightUpdate = Y.encodeStateAsUpdate(right);
+    Y.applyUpdate(left, rightUpdate);
+    Y.applyUpdate(right, leftUpdate);
+
+    expect(leftText.toString()).toBe(rightText.toString());
   });
 });

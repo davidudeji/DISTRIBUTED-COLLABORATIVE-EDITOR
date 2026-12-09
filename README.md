@@ -5,7 +5,7 @@ a distributed, real-time, offline-first collaborative document platform.
 
 ## Current phase
 
-**Phase 1: Single-User Document Editor** is implemented.
+**Phase 3: Real-Time Yjs Collaboration** is implemented.
 
 The repository currently provides:
 
