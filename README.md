@@ -1,7 +1,6 @@
 # Notionary — Collaborative Document Editor
 
-This repository is an implementation of the [project specification](./project_spec.md):
-a distributed, real-time, offline-first collaborative document platform.
+This repository is an implementation of a distributed, real-time, offline-first collaborative document platform.
 
 ## Current phase
 

@@ -191,7 +191,7 @@ export default function App() {
   >("offline");
   const activeIdRef = useRef<string | null>(null);
   const saveTimerRef = useRef<number | null>(null);
-  const saveRequestRef = useRef<Promise<void>>(Promise.resolve());
+  const saveRequestRef = useRef<Promise<boolean>>(Promise.resolve(true));
 
   const editor = useEditor(
     {
@@ -266,14 +266,24 @@ export default function App() {
     documentId: string,
     content: Record<string, unknown>,
   ): Promise<void> {
+    await saveDocument(documentId, { content });
+  }
+
+  async function saveDocument(
+    documentId: string,
+    input: { title?: string; content?: Record<string, unknown> },
+  ): Promise<boolean> {
     const saveRequest = saveRequestRef.current
-      .catch(() => undefined)
+      .catch(() => false)
       .then(async () => {
         await apiRequest<DocumentRecord>(`/api/documents/${documentId}`, {
           method: "PATCH",
-          body: JSON.stringify({ content }),
+          body: JSON.stringify(input),
         });
-        if (saveRequestRef.current === saveRequest) {
+        if (
+          saveRequestRef.current === saveRequest &&
+          activeIdRef.current === documentId
+        ) {
           setSaveStatus("saved");
         }
         setDocuments((current) =>
@@ -283,9 +293,13 @@ export default function App() {
               : document,
           ),
         );
+        return true;
       })
       .catch((error) => {
-        if (saveRequestRef.current === saveRequest) {
+        if (
+          saveRequestRef.current === saveRequest &&
+          activeIdRef.current === documentId
+        ) {
           setPageError(
             error instanceof Error
               ? error.message
@@ -293,10 +307,11 @@ export default function App() {
           );
           setSaveStatus("error");
         }
+        return false;
       });
 
     saveRequestRef.current = saveRequest;
-    await saveRequest;
+    return saveRequest;
   }
 
   useEffect(() => {
@@ -337,11 +352,20 @@ export default function App() {
       if (document.visibilityState === "hidden") flushPendingSave();
     };
 
+    const handleSaveShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        flushPendingSave();
+      }
+    };
+
     window.addEventListener("pagehide", flushPendingSave);
+    window.addEventListener("keydown", handleSaveShortcut);
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
       window.removeEventListener("pagehide", flushPendingSave);
+      window.removeEventListener("keydown", handleSaveShortcut);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
   }, [editor]);
@@ -401,19 +425,6 @@ export default function App() {
           fragment,
         );
       }
-      setAwareness((current) => {
-        current?.destroy();
-        const next = new Awareness(ydoc);
-        next.setLocalState({
-          user: {
-            userId: "alex-rivera",
-            name: "Alex Rivera",
-            color: "#4f46e5",
-          },
-          cursor: null,
-        });
-        return next;
-      });
       setAwareness((current) => {
         current?.destroy();
         const next = new Awareness(ydoc);
@@ -660,15 +671,11 @@ export default function App() {
   async function renameDocument() {
     if (!activeId || !title.trim()) return;
     setSaveStatus("saving");
-    try {
-      await apiRequest<DocumentRecord>(`/api/documents/${activeId}`, {
-        method: "PATCH",
-        body: JSON.stringify({
-          title: title.trim(),
-          content: editor?.getJSON(),
-        }),
-      });
-      setSaveStatus("saved");
+    const saved = await saveDocument(activeId, {
+      title: title.trim(),
+      ...(editor ? { content: editor.getJSON() } : {}),
+    });
+    if (saved) {
       setDocuments((current) =>
         current.map((document) =>
           document.id === activeId
@@ -680,11 +687,6 @@ export default function App() {
             : document,
         ),
       );
-    } catch (error) {
-      setPageError(
-        error instanceof Error ? error.message : "Title could not be saved.",
-      );
-      setSaveStatus("error");
     }
   }
 

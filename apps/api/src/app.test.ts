@@ -69,4 +69,29 @@ describe("document API", () => {
       .send({ title: "Launch plan", content: "not-json" })
       .expect(400);
   });
+
+  it("saves content changes without replacing the title", async () => {
+    const app = createApp(new MemoryDocumentRepository(), "memory");
+    const created = await request(app)
+      .post("/api/documents")
+      .send({ title: "Draft", content: { type: "doc", content: [] } })
+      .expect(201);
+
+    const content = {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Autosaved text" }],
+        },
+      ],
+    };
+    const updated = await request(app)
+      .patch(`/api/documents/${created.body.id}`)
+      .send({ content })
+      .expect(200);
+
+    expect(updated.body.title).toBe("Draft");
+    expect(updated.body.content).toEqual(content);
+  });
 });
