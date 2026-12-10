@@ -22,6 +22,7 @@ interface UserPresence {
   userId: string;
   name: string;
   color: string;
+  cursor?: unknown;
 }
 
 async function apiRequest<T>(
@@ -192,6 +193,11 @@ export default function App() {
   const activeIdRef = useRef<string | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const saveRequestRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  const localPresenceRef = useRef<UserPresence>({
+    userId: `alex-rivera-${crypto.randomUUID().slice(0, 8)}`,
+    name: "Alex Rivera",
+    color: "#4f46e5",
+  });
 
   const editor = useEditor(
     {
@@ -214,9 +220,9 @@ export default function App() {
               CollaborationCaret.configure({
                 provider: { awareness },
                 user: {
-                  name: "Alex Rivera",
-                  color: "#4f46e5",
-                  userId: "alex-rivera",
+                  name: localPresenceRef.current.name,
+                  color: localPresenceRef.current.color,
+                  userId: localPresenceRef.current.userId,
                 },
                 render: (user: Record<string, unknown>) => {
                   const caret = document.createElement("span");
@@ -429,11 +435,7 @@ export default function App() {
         current?.destroy();
         const next = new Awareness(ydoc);
         next.setLocalState({
-          user: {
-            userId: "alex-rivera",
-            name: "Alex Rivera",
-            color: "#4f46e5",
-          },
+          user: localPresenceRef.current,
           cursor: null,
         });
         return next;
@@ -476,6 +478,15 @@ export default function App() {
             );
           }
           setSharedDoc(ydoc);
+          setAwareness((current) => {
+            current?.destroy();
+            const next = new Awareness(ydoc);
+            next.setLocalState({
+              user: localPresenceRef.current,
+              cursor: null,
+            });
+            return next;
+          });
           setSaveStatus("saved");
         } else {
           setSaveStatus("saved");

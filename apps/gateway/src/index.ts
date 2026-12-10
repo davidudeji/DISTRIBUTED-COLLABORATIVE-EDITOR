@@ -129,8 +129,21 @@ const sockets = new WebSocketServer({
 
 sockets.on("connection", (socket) => {
   let joinedRoom: Room | null = null;
+  let heartbeatActive = true;
+  socket.on("pong", () => {
+    heartbeatActive = true;
+  });
   const heartbeat = setInterval(() => {
-    if (socket.readyState === socket.OPEN) socket.ping();
+    if (socket.readyState !== socket.OPEN) {
+      clearInterval(heartbeat);
+      return;
+    }
+    if (!heartbeatActive) {
+      socket.terminate();
+      return;
+    }
+    heartbeatActive = false;
+    socket.ping();
   }, 30_000);
 
   socket.on("close", () => {
