@@ -321,7 +321,7 @@ button {
 
 .editor-topbar {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
+  grid-template-columns: 34px minmax(180px, 1fr) auto auto auto;
   align-items: center;
   gap: 10px;
   padding: 0 22px;
@@ -360,6 +360,50 @@ button {
 .title-input:focus {
   border-color: #dde3ea;
   background: #fafbfc;
+}
+
+.collaborator-list {
+  display: flex;
+  align-items: center;
+  padding-left: 4px;
+}
+
+.collaborator-avatar {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  margin-left: -5px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.collaboration-caret {
+  position: relative;
+  border-left: 2px solid;
+  margin-left: -1px;
+  margin-right: -1px;
+  pointer-events: none;
+}
+
+.collaboration-caret-label {
+  position: absolute;
+  top: -20px;
+  left: -2px;
+  border-radius: 4px 4px 4px 0;
+  padding: 2px 5px;
+  background: inherit;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.collaboration-selection {
+  background: rgba(79, 70, 229, 0.14);
 }
 
 .editor-placeholder-title {

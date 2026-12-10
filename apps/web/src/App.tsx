@@ -3,14 +3,26 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import Collaboration from "@tiptap/extension-collaboration";
+import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import { prosemirrorJSONToYXmlFragment } from "y-prosemirror";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
+import {
+  Awareness,
+  applyAwarenessUpdate,
+  encodeAwarenessUpdate,
+} from "y-protocols/awareness";
 import type { DocumentRecord, DocumentSummary } from "@mini-google-docs/shared";
 
 const API_URL = "http://127.0.0.1:3001";
+
+interface UserPresence {
+  userId: string;
+  name: string;
+  color: string;
+}
 
 async function apiRequest<T>(
   path: string,
@@ -172,10 +184,14 @@ export default function App() {
   const [pageError, setPageError] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sharedDoc, setSharedDoc] = useState<Y.Doc | null>(null);
+  const [awareness, setAwareness] = useState<Awareness | null>(null);
+  const [collaborators, setCollaborators] = useState<UserPresence[]>([]);
   const [connectionStatus, setConnectionStatus] = useState<
     "connecting" | "connected" | "offline"
   >("offline");
   const activeIdRef = useRef<string | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const saveRequestRef = useRef<Promise<void>>(Promise.resolve());
 
   const editor = useEditor(
     {
@@ -193,14 +209,142 @@ export default function App() {
               }),
             ]
           : []),
+        ...(awareness
+          ? [
+              CollaborationCaret.configure({
+                provider: { awareness },
+                user: {
+                  name: "Alex Rivera",
+                  color: "#4f46e5",
+                  userId: "alex-rivera",
+                },
+                render: (user: Record<string, unknown>) => {
+                  const caret = document.createElement("span");
+                  caret.className = "collaboration-caret";
+                  const color =
+                    typeof user.color === "string" ? user.color : "#4f46e5";
+                  caret.style.borderColor = color;
+                  const label = document.createElement("div");
+                  label.className = "collaboration-caret-label";
+                  label.style.backgroundColor = color;
+                  label.textContent =
+                    typeof user.name === "string" ? user.name : "Collaborator";
+                  caret.appendChild(label);
+                  return caret;
+                },
+                selectionRender: (user: Record<string, unknown>) => ({
+                  class: "collaboration-selection",
+                  "data-user":
+                    typeof user.name === "string" ? user.name : "Collaborator",
+                }),
+              }),
+            ]
+          : []),
       ],
       content: {
         type: "doc",
         content: [{ type: "paragraph" }],
       },
+      onUpdate: ({ editor: updatedEditor }) => {
+        const documentId = activeIdRef.current;
+        if (!documentId) return;
+
+        setSaveStatus("saving");
+        if (saveTimerRef.current !== null) {
+          window.clearTimeout(saveTimerRef.current);
+        }
+        saveTimerRef.current = window.setTimeout(() => {
+          saveTimerRef.current = null;
+          void saveDocumentContent(documentId, updatedEditor.getJSON());
+        }, 700);
+      },
     },
-    [sharedDoc],
+    [sharedDoc, awareness],
   );
+
+  async function saveDocumentContent(
+    documentId: string,
+    content: Record<string, unknown>,
+  ): Promise<void> {
+    const saveRequest = saveRequestRef.current
+      .catch(() => undefined)
+      .then(async () => {
+        await apiRequest<DocumentRecord>(`/api/documents/${documentId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ content }),
+        });
+        if (saveRequestRef.current === saveRequest) {
+          setSaveStatus("saved");
+        }
+        setDocuments((current) =>
+          current.map((document) =>
+            document.id === documentId
+              ? { ...document, updatedAt: new Date().toISOString() }
+              : document,
+          ),
+        );
+      })
+      .catch((error) => {
+        if (saveRequestRef.current === saveRequest) {
+          setPageError(
+            error instanceof Error
+              ? error.message
+              : "Document content could not be saved.",
+          );
+          setSaveStatus("error");
+        }
+      });
+
+    saveRequestRef.current = saveRequest;
+    await saveRequest;
+  }
+
+  useEffect(() => {
+    if (!awareness) {
+      setCollaborators([]);
+      return;
+    }
+
+    const updateCollaborators = () => {
+      const remoteUsers = [...awareness.states.entries()]
+        .filter(([clientId]) => clientId !== awareness.clientID)
+        .map(([, state]) => state?.user)
+        .filter(
+          (user): user is UserPresence =>
+            typeof user?.userId === "string" &&
+            typeof user.name === "string" &&
+            typeof user.color === "string",
+        );
+      setCollaborators(remoteUsers);
+    };
+
+    awareness.on("update", updateCollaborators);
+    updateCollaborators();
+    return () => awareness.off("update", updateCollaborators);
+  }, [awareness]);
+
+  useEffect(() => {
+    const flushPendingSave = () => {
+      if (saveTimerRef.current === null) return;
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      const documentId = activeIdRef.current;
+      if (!documentId || !editor) return;
+      void saveDocumentContent(documentId, editor.getJSON());
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") flushPendingSave();
+    };
+
+    window.addEventListener("pagehide", flushPendingSave);
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      window.removeEventListener("pagehide", flushPendingSave);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
+  }, [editor]);
 
   async function loadDocuments(preferredId?: string) {
     setPageError("");
@@ -231,6 +375,13 @@ export default function App() {
   }
 
   async function openDocument(id: string) {
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+      if (activeIdRef.current && editor) {
+        void saveDocumentContent(activeIdRef.current, editor.getJSON());
+      }
+    }
     setSaveStatus("loading");
     setPageError("");
     try {
@@ -250,6 +401,32 @@ export default function App() {
           fragment,
         );
       }
+      setAwareness((current) => {
+        current?.destroy();
+        const next = new Awareness(ydoc);
+        next.setLocalState({
+          user: {
+            userId: "alex-rivera",
+            name: "Alex Rivera",
+            color: "#4f46e5",
+          },
+          cursor: null,
+        });
+        return next;
+      });
+      setAwareness((current) => {
+        current?.destroy();
+        const next = new Awareness(ydoc);
+        next.setLocalState({
+          user: {
+            userId: "alex-rivera",
+            name: "Alex Rivera",
+            color: "#4f46e5",
+          },
+          cursor: null,
+        });
+        return next;
+      });
       setSharedDoc(ydoc);
       setSaveStatus("saved");
     } catch (error) {
@@ -305,11 +482,40 @@ export default function App() {
   }, [editor]);
 
   useEffect(() => {
-    if (!activeId || !sharedDoc) return;
+    if (!activeId || !sharedDoc || !awareness) return;
 
     let socket: WebSocket | null = null;
     let reconnectTimer: number | null = null;
     let intentionallyClosed = false;
+    let awarenessSendTimer: number | null = null;
+
+    const sendAwarenessUpdate = (changedClients: number[]) => {
+      if (!socket || socket.readyState !== WebSocket.OPEN) return;
+      if (awarenessSendTimer !== null) {
+        window.clearTimeout(awarenessSendTimer);
+      }
+      awarenessSendTimer = window.setTimeout(() => {
+        awarenessSendTimer = null;
+        if (!socket || socket.readyState !== WebSocket.OPEN) return;
+        const update = encodeAwarenessUpdate(awareness, changedClients);
+        const encoder = encoding.createEncoder();
+        encoding.writeVarUint(encoder, 1);
+        encoding.writeVarUint8Array(encoder, update);
+        socket.send(encoding.toUint8Array(encoder));
+      }, 80);
+    };
+
+    const handleAwarenessUpdate = ({
+      added,
+      updated,
+      removed,
+    }: {
+      added: number[];
+      updated: number[];
+      removed: number[];
+    }) => {
+      sendAwarenessUpdate([...new Set([...added, ...updated, ...removed])]);
+    };
 
     const sendSync = (update: Uint8Array) => {
       if (!socket || socket.readyState !== WebSocket.OPEN) return;
@@ -320,9 +526,7 @@ export default function App() {
     };
 
     const handleYjsUpdate = (update: Uint8Array) => {
-      setSaveStatus("saving");
       sendSync(update);
-      window.setTimeout(() => setSaveStatus("saved"), 350);
     };
 
     const connect = () => {
@@ -360,11 +564,21 @@ export default function App() {
 
         const payload = new Uint8Array(event.data as ArrayBuffer);
         const decoder = decoding.createDecoder(payload);
-        decoding.readVarUint(decoder);
-        const encoder = encoding.createEncoder();
-        syncProtocol.readSyncMessage(decoder, encoder, sharedDoc, socket);
-        if (encoding.length(encoder) > 0) {
-          socket?.send(encoding.toUint8Array(encoder));
+        const protocolCategory = decoding.readVarUint(decoder);
+        if (protocolCategory === 1) {
+          applyAwarenessUpdate(
+            awareness,
+            decoding.readVarUint8Array(decoder),
+            socket,
+          );
+          return;
+        }
+        if (protocolCategory === 0) {
+          const encoder = encoding.createEncoder();
+          syncProtocol.readSyncMessage(decoder, encoder, sharedDoc, socket);
+          if (encoding.length(encoder) > 0) {
+            socket?.send(encoding.toUint8Array(encoder));
+          }
         }
       };
 
@@ -381,15 +595,28 @@ export default function App() {
     };
 
     sharedDoc.on("update", handleYjsUpdate);
+    awareness.on("update", handleAwarenessUpdate);
     connect();
 
     return () => {
       intentionallyClosed = true;
       sharedDoc.off("update", handleYjsUpdate);
+      awareness.off("update", handleAwarenessUpdate);
+      if (awarenessSendTimer !== null) {
+        window.clearTimeout(awarenessSendTimer);
+      }
       if (reconnectTimer !== null) window.clearTimeout(reconnectTimer);
+      if (socket?.readyState === WebSocket.OPEN) {
+        awareness.setLocalState(null);
+        const update = encodeAwarenessUpdate(awareness, [awareness.clientID]);
+        const encoder = encoding.createEncoder();
+        encoding.writeVarUint(encoder, 1);
+        encoding.writeVarUint8Array(encoder, update);
+        socket.send(encoding.toUint8Array(encoder));
+      }
       socket?.close();
     };
-  }, [activeId, sharedDoc]);
+  }, [activeId, sharedDoc, awareness]);
 
   async function createDocument() {
     setSaveStatus("saving");
@@ -586,6 +813,28 @@ export default function App() {
                 }}
                 aria-label="Document title"
               />
+              {collaborators.length > 0 && (
+                <div
+                  className="collaborator-list"
+                  aria-label="Active collaborators"
+                >
+                  {collaborators.map((collaborator) => (
+                    <span
+                      key={collaborator.userId}
+                      className="collaborator-avatar"
+                      style={{ backgroundColor: collaborator.color }}
+                      title={collaborator.name}
+                    >
+                      {collaborator.name
+                        .split(/\s+/)
+                        .map((part) => part[0])
+                        .join("")
+                        .slice(0, 2)
+                        .toUpperCase()}
+                    </span>
+                  ))}
+                </div>
+              )}
               <div className={`save-status ${saveStatus}`}>
                 <span />
                 {saveStatus === "saved"

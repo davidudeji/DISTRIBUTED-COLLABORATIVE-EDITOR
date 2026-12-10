@@ -23,14 +23,35 @@ describe("document API", () => {
 
     const updated = await request(app)
       .patch(`/api/documents/${created.body.id}`)
-      .send({ title: "Release plan" })
+      .send({
+        title: "Release plan",
+        content: {
+          type: "doc",
+          content: [
+            {
+              type: "paragraph",
+              content: [{ type: "text", text: "Saved text" }],
+            },
+          ],
+        },
+      })
       .expect(200);
     expect(updated.body.title).toBe("Release plan");
+    expect(updated.body.content).toEqual({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Saved text" }],
+        },
+      ],
+    });
 
     const reopened = await request(app)
       .get(`/api/documents/${created.body.id}`)
       .expect(200);
     expect(reopened.body.title).toBe("Release plan");
+    expect(reopened.body.content).toEqual(updated.body.content);
 
     await request(app).delete(`/api/documents/${created.body.id}`).expect(204);
     await request(app).get(`/api/documents/${created.body.id}`).expect(404);
@@ -39,5 +60,13 @@ describe("document API", () => {
   it("rejects invalid titles", async () => {
     const app = createApp(new MemoryDocumentRepository(), "memory");
     await request(app).post("/api/documents").send({ title: " " }).expect(400);
+  });
+
+  it("rejects invalid document content", async () => {
+    const app = createApp(new MemoryDocumentRepository(), "memory");
+    await request(app)
+      .post("/api/documents")
+      .send({ title: "Launch plan", content: "not-json" })
+      .expect(400);
   });
 });

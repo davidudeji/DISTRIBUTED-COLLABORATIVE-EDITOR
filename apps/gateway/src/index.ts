@@ -7,6 +7,12 @@ import * as decoding from "lib0/decoding";
 import * as syncProtocol from "y-protocols/sync";
 import * as Y from "yjs";
 import { createHealthResponse } from "@mini-google-docs/shared";
+import {
+  Awareness,
+  applyAwarenessUpdate,
+  encodeAwarenessUpdate,
+  removeAwarenessStates,
+} from "y-protocols/awareness";
 
 const port = Number(process.env.GATEWAY_PORT ?? 3002);
 const apiUrl = process.env.API_URL ?? "http://127.0.0.1:3001";
@@ -15,7 +21,9 @@ const maxMessageBytes = 2 * 1024 * 1024;
 interface Room {
   id: string;
   document: Y.Doc;
+  awareness: Awareness;
   sockets: Set<WebSocket>;
+  socketAwarenessClients: Map<WebSocket, Set<number>>;
 }
 
 const rooms = new Map<string, Room>();
@@ -49,6 +57,18 @@ function broadcastRoom(
   for (const socket of room.sockets) {
     if (socket !== origin) sendBinary(socket, payload);
   }
+}
+
+function sendAwarenessUpdate(
+  socket: WebSocket,
+  room: Room,
+  update: Uint8Array,
+): void {
+  if (socket.readyState !== socket.OPEN) return;
+  const encoder = encoding.createEncoder();
+  encoding.writeVarUint(encoder, 1);
+  encoding.writeVarUint8Array(encoder, update);
+  sendBinary(socket, encoding.toUint8Array(encoder));
 }
 
 async function documentExists(documentId: string): Promise<boolean> {
@@ -117,7 +137,17 @@ sockets.on("connection", (socket) => {
     clearInterval(heartbeat);
     if (!joinedRoom) return;
     joinedRoom.sockets.delete(socket);
+    const awarenessClients = joinedRoom.socketAwarenessClients.get(socket);
+    if (awarenessClients?.size) {
+      removeAwarenessStates(
+        joinedRoom.awareness,
+        [...awarenessClients],
+        socket,
+      );
+    }
+    joinedRoom.socketAwarenessClients.delete(socket);
     if (joinedRoom.sockets.size === 0) {
+      joinedRoom.awareness.destroy();
       joinedRoom.document.destroy();
       rooms.delete(joinedRoom.id);
     }
@@ -174,10 +204,13 @@ sockets.on("connection", (socket) => {
           let room = rooms.get(message.documentId);
           if (!room) {
             const document = new Y.Doc();
+            const awareness = new Awareness(document);
             room = {
               id: message.documentId,
               document,
+              awareness,
               sockets: new Set(),
+              socketAwarenessClients: new Map(),
             };
             document.on("update", (update: Uint8Array, origin: unknown) => {
               if (origin === "redis") return;
@@ -187,6 +220,33 @@ sockets.on("connection", (socket) => {
               const payload = encoding.toUint8Array(encoder);
               broadcastRoom(room!, payload, origin as WebSocket);
             });
+            awareness.on(
+              "update",
+              (
+                {
+                  added,
+                  updated,
+                  removed,
+                }: {
+                  added: number[];
+                  updated: number[];
+                  removed: number[];
+                },
+                origin: unknown,
+              ) => {
+                if (origin === "redis") return;
+                const clients = [
+                  ...new Set([...added, ...updated, ...removed]),
+                ];
+                if (clients.length === 0) return;
+                const update = encodeAwarenessUpdate(awareness, clients);
+                for (const clientSocket of room!.sockets) {
+                  if (clientSocket !== origin) {
+                    sendAwarenessUpdate(clientSocket, room!, update);
+                  }
+                }
+              },
+            );
             rooms.set(message.documentId, room);
           }
 
@@ -199,6 +259,15 @@ sockets.on("connection", (socket) => {
               sessionId: randomUUID(),
             }),
           );
+          if (room.awareness.states.size > 0) {
+            sendAwarenessUpdate(
+              socket,
+              room,
+              encodeAwarenessUpdate(room.awareness, [
+                ...room.awareness.states.keys(),
+              ]),
+            );
+          }
           sendSyncStep1(socket, room.document);
         } catch (error) {
           console.error("[gateway] join failed", error);
@@ -223,7 +292,32 @@ sockets.on("connection", (socket) => {
 
     const payload = rawBytes;
     const decoder = decoding.createDecoder(payload);
-    decoding.readVarUint(decoder);
+    const protocolCategory = decoding.readVarUint(decoder);
+
+    if (protocolCategory === 1) {
+      const update = decoding.readVarUint8Array(decoder);
+      const updateAwareness = new Awareness(joinedRoom.document);
+      applyAwarenessUpdate(updateAwareness, update, socket);
+      const clientIds = new Set(updateAwareness.states.keys());
+      const knownClients =
+        joinedRoom.socketAwarenessClients.get(socket) ?? new Set<number>();
+      for (const clientId of clientIds) knownClients.add(clientId);
+      joinedRoom.socketAwarenessClients.set(socket, knownClients);
+      updateAwareness.destroy();
+
+      applyAwarenessUpdate(joinedRoom.awareness, update, socket);
+      return;
+    }
+
+    if (protocolCategory !== 0) {
+      closeWithError(
+        socket,
+        "INVALID_SYNC_MESSAGE",
+        "Unknown protocol category.",
+      );
+      return;
+    }
+
     const syncType = decoding.readVarUint(decoder);
 
     if (syncType === syncProtocol.messageYjsSyncStep1) {

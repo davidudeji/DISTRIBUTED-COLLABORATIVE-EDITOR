@@ -13,8 +13,27 @@ describe("MemoryDocumentRepository", () => {
 
     const updated = await repository.update(created.id, {
       title: "Final brief",
+      content: {
+        type: "doc",
+        content: [
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Saved content" }],
+          },
+        ],
+      },
     });
     expect(updated?.title).toBe("Final brief");
+    expect(updated?.content).toEqual({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Saved content" }],
+        },
+      ],
+    });
+    expect(await repository.get(created.id)).toEqual(updated);
     expect(
       (await repository.list()).some((item) => item.id === created.id),
     ).toBe(true);
