@@ -180,3 +180,435 @@ Underlines errors, displays suggestions and applies accepted corrections
    Real-time communication Delivers immediate suggestions. WebSockets, streaming APIs
    Browser technology Integrates writing assistance into websites. Browser extensions and content scripts
    Analytics Measures writing performance. Event pipelines and reporting systems
+
+3. How individual features are implemented
+Let's examine the actual processing logic.
+A. Grammar correction engine
+Core writing technology
+How it works:
+1. User enters a sentence.
+2. The system splits the sentence into words and punctuation.
+3. It identifies grammatical relationships.
+4. It checks the sentence against grammar rules and learned language patterns.
+5. It identifies possible mistakes.
+6. It generates alternative corrections.
+7. It displays the suggested correction.
+8. The user accepts or rejects the suggestion.
+Example:
+
+Original:
+
+"The students is attending the lecture."
+
+Detected problem:
+- Subject: students (plural).
+- Verb: is (singular).
+Suggested correction:
+
+"The students are attending the lecture."
+
+Implementation components:
+- Tokeniser.
+- Part-of-speech tagger.
+- Dependency parser.
+- Grammar rule engine.
+- Contextual correction model.
+- Suggestion ranking engine.
+B. Spelling correction engine
+The system uses more than a dictionary.
+
+Suppose the user writes:
+
+"I recieved your mesage."
+
+The engine:
+1. Detects unfamiliar words.
+2. Generates possible corrections.
+3. Calculates how closely each candidate matches.
+4. Uses the sentence context to rank the alternatives.
+5. Displays the most likely corrections.
+For example:
+- recieved → received
+- mesage → message
+A practical implementation can use word-frequency dictionaries, edit distance, contextual language models and custom vocabulary.
+C. Tone detection engine
+This feature determines how a reader might perceive the writing.
+
+Example:
+
+"I need this report immediately."
+
+The system may identify the sentence as direct or demanding.
+
+Alternative:
+
+"Could you please send me the report as soon as possible?"
+
+This sounds more polite.
+
+Implementation:
+- Train or use a text classification model.
+- Define tone categories.
+- Extract linguistic features.
+- Predict the likely tone.
+- Display the tone label and recommendations.
+Possible tone classes:
+- Formal.
+- Informal.
+- Confident.
+- Friendly.
+- Assertive.
+- Diplomatic.
+- Persuasive.
+A sentence can express more than one tone, so a multi-label classification approach can be useful.
+D. Clarity and readability engine
+The objective is to make writing easier to understand.
+
+Example:
+
+Original:
+
+"Due to the fact that the meeting was postponed, we were unable to complete the discussion."
+
+Improved:
+
+"Because the meeting was postponed, we couldn't finish the discussion."
+
+Implementation:
+1. Analyse sentence length.
+2. Identify redundant phrases.
+3. Detect unnecessarily complicated vocabulary.
+4. Identify ambiguous sentence structures.
+5. Generate clearer alternatives.
+6. Preserve the original meaning as much as possible.
+Useful metrics include Flesch Reading Ease and Flesch-Kincaid Grade Level.
+E. Plagiarism detection engine
+Originality technology
+This is one of the more technically demanding features.
+
+A typical implementation involves:
+
+Step 1: Text extraction
+
+Extract readable text from documents.
+
+Step 2: Text segmentation
+
+Divide the document into smaller passages or sentences.
+
+Step 3: Search
+
+Compare those passages against available sources, including web pages and licensed academic collections.
+
+Step 4: Similarity analysis
+
+Use techniques such as:
+- Exact phrase matching.
+- N-gram matching.
+- MinHash and locality-sensitive hashing.
+- Semantic embeddings.
+Step 5: Matching source identification
+
+Find the documents containing similar text.
+
+Step 6: Similarity reporting
+
+Highlight matching passages and provide source references.
+
+Example:
+Original document
+
+"Technology has transformed communication in modern businesses."
+Potential match
+Matching source
+
+"Technology has transformed communication in today's businesses."
+
+Illustrative example, not a real plagiarism result.
+
+A critical engineering distinction: semantic similarity alone does not establish plagiarism. A matching passage may be a quotation, a common expression, or a properly attributed source. The system must help the user inspect the evidence.
+F. AI detection engine
+This engine attempts to estimate whether a passage resembles AI-generated text.
+
+Implementation process:
+1. Collect human-written and AI-generated training samples.
+2. Label the examples.
+3. Train a text classification model.
+4. Divide submitted writing into passages.
+5. Analyse linguistic patterns.
+6. Calculate a prediction for each passage.
+7. Aggregate the predictions into a report.
+Possible model inputs include:
+- Sentence structure.
+- Word distribution.
+- Language predictability.
+- Syntactic complexity.
+- Repetitive patterns.
+The result should be presented as an estimate, not proof.
+
+Even Grammarly warns that AI detection can produce errors. Its AI detector also explains that its own generative rewriting tools may result in text being flagged. 
+Grammarly Support
+
+G. AI rewriting and paraphrasing engine
+This feature requires a different type of AI from conventional grammar correction.
+
+Example:
+
+Original:
+
+"Our business provides services that help companies improve their operations."
+
+Professional rewrite:
+
+"We deliver solutions that help businesses optimise their operations."
+
+Implementation:
+- Send the selected text to an LLM.
+- Include the user's rewriting instruction.
+- Specify the desired tone.
+- Instruct the model to preserve meaning.
+- Generate alternative versions.
+- Check the output for meaning changes and quality.
+- Display the result for user approval.
+A good system should never silently replace the original writing.
+H. Real-time suggestion engine
+This is what makes Grammarly feel intelligent and responsive.
+
+Rather than requiring users to submit a complete document every time, the application analyses text as they type.
+
+A practical implementation:
+1. Capture text input events.
+2. Wait briefly for the user to pause.
+3. Send the changed text to the analysis service.
+4. Identify errors and their character positions.
+5. Return suggestions.
+6. Underline the relevant text.
+7. Display a correction card when the user interacts with it.
+A technique called debouncing prevents the system from sending a request for every keystroke.
+I. Writing goals engine
+This allows the system to adjust its recommendations to the writing task.
+
+For example:
+Goal	Configuration
+Academic paper	Formal, precise and evidence-based
+Business email	Professional, concise and polite
+Marketing article	Engaging, persuasive and accessible
+Creative writing	Expressive and imaginative
+Technical report	Accurate, structured and clear
+
+Implementation: Store writing goals as user preferences and pass them to the analysis and recommendation engines. The same sentence can receive different suggestions depending on the intended audience and purpose.
+
+Part 4. How the backend and database are implemented
+A writing assistant needs more than AI models. It needs a backend that manages documents, users, suggestions, subscriptions, and writing preferences.
+
+Here is a practical database design.
+Recommended database tables
+Table	Information stored
+users	User accounts and profile information
+documents	Document content and ownership
+document_versions	Previous document versions
+writing_goals	User writing preferences
+grammar_errors	Detected grammar issues
+suggestions	Suggested corrections and explanations
+plagiarism_reports	Similarity results and source references
+ai_detection_reports	AI detection results
+writing_statistics	Word counts and writing performance
+brand_tones	Organisational tone configurations
+style_rules	Custom writing rules
+custom_dictionary	Organisation-specific vocabulary
+subscriptions	Plans, billing and entitlements
+user_activity	Writing and application usage
+
+Example of how a correction is stored
+
+{
+  "document_id": "DOC-001",
+  "original_text": "The students is reading.",
+  "issue": {
+    "type": "subject_verb_agreement",
+    "start": 13,
+    "end": 15,
+    "original": "is"
+  },
+  "suggestion": {
+    "replacement": "are",
+    "explanation": "The plural subject requires a plural verb."
+  },
+  "status": "pending"
+}
+
+
+
+The frontend uses the start and end positions to underline the error and display the suggestion.
+Recommended backend architecture
+Frontend
+
+React / Next.js / TypeScript
+
+
+API gateway and authentication
+
+REST API / OAuth / JWT
+
+
+Writing service
+
+Documents and editing
+
+
+Language service
+
+Grammar and spelling
+
+
+AI service
+
+Rewriting and tone
+
+
+Originality service
+
+Plagiarism and AI detection
+
+
+Analytics service
+
+Reports and statistics
+
+
+User service
+
+Accounts and preferences
+
+
+
+
+Data and infrastructure
+
+PostgreSQL / Redis / Object storage / Search index
+
+
+This is a recommended architecture, not a diagram of Grammarly's actual internal infrastructure.
+Part 5. How to build a Grammarly-like application
+If you were developing your own writing assistant, I would divide development into six phases.
+1. Phase 1: Build the writing environment
+   - Text editor.
+   - Document creation.
+   - Document saving.
+   - Word counter.
+   - Character counter.
+   - Document upload and download.
+2. Phase 2: Build the grammar engine
+   - Grammar correction.
+   - Spelling correction.
+   - Punctuation correction.
+   - Sentence checking.
+   - Error highlighting.
+   - Correction explanations.
+3. Phase 3: Build writing intelligence
+   - Tone detection.
+   - Clarity improvement.
+   - Readability analysis.
+   - Conciseness.
+   - Vocabulary recommendations.
+   - Writing goals.
+4. Phase 4: Integrate generative AI
+   - AI writing assistant.
+   - Rewriting.
+   - Paraphrasing.
+   - Summarisation.
+   - Email generation.
+   - Audience adaptation.
+5. Phase 5: Build originality tools
+   - Plagiarism detection.
+   - Source matching.
+   - Citation generator.
+   - AI detection.
+   - Authorship tracking.
+6. Phase 6: Build advanced functionality
+   - Browser extension.
+   - Desktop and mobile integrations.
+   - Brand tones.
+   - Style guides.
+   - Team management.
+   - Writing analytics.
+
+Suggested development technology stack
+Application layer	Recommended technology
+Frontend	Next.js, React, TypeScript
+Text editor	Tiptap or Lexical
+Backend	Python FastAPI or Node.js
+Grammar engine	LanguageTool + custom NLP
+NLP processing	spaCy, Hugging Face
+Generative AI	LLM API
+Database	PostgreSQL
+Cache	Redis
+Search	OpenSearch
+File storage	S3-compatible object storage
+Authentication	Auth.js or another secure identity provider
+Real-time updates	WebSockets or Server-Sent Events
+Deployment	Docker and cloud infrastructure
+
+Part 6. Important things Grammarly gets right
+There are five particularly important product-design principles worth learning from.
+
+1. It preserves the writer's control.
+
+The user decides whether to accept or reject corrections. The software does not need to rewrite everything.
+
+2. It separates different types of intelligence.
+
+Grammar correction, plagiarism detection, AI generation and tone analysis are different capabilities.
+
+3. It provides contextual suggestions.
+
+It does not simply say something is wrong; it explains why and proposes an alternative.
+
+4. It works where people write.
+
+Its integrations make the technology accessible without requiring users to move every document into a separate application.
+
+5. It personalises writing recommendations.
+
+Writing goals, style guides, tone preferences and organisational terminology make its recommendations more relevant.
+Part 7. My recommended priority for developing a similar product
+If you wanted to develop a professional competitor, I would prioritise the features as follows:
+Priority	Feature	Importance
+1	Grammar and spelling	Essential
+2	Punctuation	Essential
+3	Clarity and conciseness	Essential
+4	Real-time suggestions	Essential
+5	Tone detection	High
+6	AI rewriting	High
+7	Paraphrasing	High
+8	Plagiarism checking	High
+9	Writing goals	High
+10	Citation generator	Medium
+11	AI detection	Medium
+12	Brand tones and style guides	Medium
+13	Team analytics	Advanced
+14	Browser and desktop integrations	Advanced
+
+One important consideration: plagiarism checking requires access to suitable source collections and licensing. AI detection requires careful validation. These are not features that can be made reliable simply by connecting an LLM.
+
+Part 8. Official resources for studying Grammarly
+These are useful resources for understanding its actual product behaviour and developer capabilities.
+1. Grammarly product features – Overview of the writing features.
+2. How Grammarly works – Explanation of its writing correction process.
+3. Grammarly Docs and AI agents – Detailed description of its newer AI writing environment.
+4. Plagiarism Checker documentation – Originality checking and citations.
+5. AI Detector documentation – AI detection functionality.
+6. Grammarly API documentation – Developer integration.
+Final conclusion
+Grammarly's strength is not just its ability to correct grammar. It combines multiple specialised writing technologies into one integrated product.
+
+The most important lesson is that a good writing assistant should understand the difference between:
+- Correcting an error.
+- Improving a sentence.
+- Changing the tone.
+- Rewriting an entire paragraph.
+- Generating new content.
+- Checking originality.
+These operations should be independently controllable so that users retain ownership of their writing.
+
+A particularly strong product-development strategy is to build the grammar and proofreading engine first, then introduce AI writing assistance, originality checking, and advanced personalisation.
