@@ -13,10 +13,16 @@ import {
   encodeAwarenessUpdate,
   removeAwarenessStates,
 } from "y-protocols/awareness";
+import {
+  decodeCollaborationPayload,
+  RedisCollaborationBridge,
+  type RedisCollaborationMessage,
+} from "./redis.js";
 
 const port = Number(process.env.GATEWAY_PORT ?? 3002);
 const apiUrl = process.env.API_URL ?? "http://127.0.0.1:3001";
 const maxMessageBytes = 2 * 1024 * 1024;
+const redisBridge = new RedisCollaborationBridge(process.env.REDIS_URL);
 
 interface Room {
   id: string;
@@ -104,7 +110,12 @@ const server = createServer((request, response) => {
     response.writeHead(200, {
       "content-type": "application/json; charset=utf-8",
     });
-    response.end(JSON.stringify(health));
+    response.end(
+      JSON.stringify({
+        ...health,
+        redis: redisBridge.status,
+      }),
+    );
     return;
   }
 
@@ -163,6 +174,9 @@ sockets.on("connection", (socket) => {
       joinedRoom.awareness.destroy();
       joinedRoom.document.destroy();
       rooms.delete(joinedRoom.id);
+      void redisBridge.unsubscribe(joinedRoom.id).catch((error) => {
+        console.error("[gateway] Redis unsubscribe failed", error);
+      });
     }
   });
 
@@ -232,6 +246,11 @@ sockets.on("connection", (socket) => {
               syncProtocol.writeUpdate(encoder, update);
               const payload = encoding.toUint8Array(encoder);
               broadcastRoom(room!, payload, origin as WebSocket);
+              void redisBridge
+                .publish(room!.id, "sync", update)
+                .catch((error) => {
+                  console.error("[gateway] Redis sync publish failed", error);
+                });
             });
             awareness.on(
               "update",
@@ -258,9 +277,41 @@ sockets.on("connection", (socket) => {
                     sendAwarenessUpdate(clientSocket, room!, update);
                   }
                 }
+                void redisBridge
+                  .publish(room!.id, "awareness", update)
+                  .catch((error) => {
+                    console.error(
+                      "[gateway] Redis awareness publish failed",
+                      error,
+                    );
+                  });
               },
             );
             rooms.set(message.documentId, room);
+            void redisBridge
+              .subscribe(
+                message.documentId,
+                (redisMessage: RedisCollaborationMessage) => {
+                  const payload = decodeCollaborationPayload(redisMessage);
+                  if (redisMessage.category === "sync") {
+                    Y.applyUpdate(room!.document, payload, "redis");
+                    for (const clientSocket of room!.sockets) {
+                      const encoder = encoding.createEncoder();
+                      encoding.writeVarUint(encoder, 0);
+                      syncProtocol.writeUpdate(encoder, payload);
+                      sendBinary(clientSocket, encoding.toUint8Array(encoder));
+                    }
+                    return;
+                  }
+                  applyAwarenessUpdate(room!.awareness, payload, "redis");
+                  for (const clientSocket of room!.sockets) {
+                    sendAwarenessUpdate(clientSocket, room!, payload);
+                  }
+                },
+              )
+              .catch((error) => {
+                console.error("[gateway] Redis subscribe failed", error);
+              });
           }
 
           joinedRoom = room;
@@ -364,11 +415,13 @@ function shutdown(signal: string): void {
   sockets.close(() => {
     for (const room of rooms.values()) room.document.destroy();
     rooms.clear();
-    server.close((error) => {
-      if (error) {
-        console.error("[gateway] shutdown failed", error);
-        process.exitCode = 1;
-      }
+    void redisBridge.disconnect().finally(() => {
+      server.close((error) => {
+        if (error) {
+          console.error("[gateway] shutdown failed", error);
+          process.exitCode = 1;
+        }
+      });
     });
   });
 }

@@ -12,6 +12,7 @@
   "dependencies": {
     "@mini-google-docs/shared": "0.1.0",
     "dotenv": "^17.2.3",
+    "ioredis": "^6.1.1",
     "lib0": "^0.2.114",
     "ws": "^8.18.3",
     "y-protocols": "^1.0.6",
